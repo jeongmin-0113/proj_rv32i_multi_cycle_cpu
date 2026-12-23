@@ -230,7 +230,7 @@ CPU의 메모리/IO 접근은 `apb_requester`가 **IDLE → SETUP → ACCESS** 3
   - **ROM 내용 = 회로**: LUT ROM은 프로그램에 없는 명령어의 datapath가 상수 전파로 제거된다. 새 프로그램에 `bge`/`blt`/`slli`/`jalr`가 추가되면서 비교기(CARRY4)·barrel shifter·PC mux가 복원되어 경로가 길어졌다.
   - **stage enable 미분리**: `DE2EXE`/`EXE2MEM`/`MEM2WB` 레지스터가 모두 `enable(1'b1)`이라, STA가 여러 사이클에 걸친 동작에도 1 cycle 제약을 적용했다.
 - **해결**: FETCH 상태에서만 갱신되는 **IR(`FE2DEC_INST`)**을 추가해 register file 주소·imm·opcode 입력을 IR에서 받도록 바꾸고(PC → ROM → IR / IR → 디코드 → ALU → regfile로 분할), stage 레지스터 enable을 FSM 상태 기반으로 분리.
-- **결과**: 같은 ROM에서 **WNS +0.164 ns**로 타이밍 클로징(짧은 ROM에서는 +1.488 ns). 마진이 얇아 ROM의 BRAM 전환(`rom_style = "block"`), JALR 경로 분리를 다음 과제로 남김.
+- **결과**: 같은 ROM에서 **WNS +0.164 ns**로 타이밍 클로징(짧은 ROM에서는 +1.488 ns).
 
 | 수정 전 (WNS −0.524 ns) | 수정 후 (WNS +0.164 ns) |
 |---|---|
