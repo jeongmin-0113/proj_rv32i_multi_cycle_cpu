@@ -214,8 +214,8 @@ CPU의 메모리/IO 접근은 `apb_requester`가 **IDLE → SETUP → ACCESS** 3
 | 지표 | 값 |
 |---|---|
 | Target Clock | 100 MHz (10 ns) |
-| WNS (Worst Negative Slack) | **+1.488 ns** (TNS 0, failing endpoint 0) |
-| 타이밍 위반 → 해결 후 | −0.524 ns → +1.488 ns (아래 트러블슈팅 참고) |
+| WNS (Worst Negative Slack) | **+0.164 ns** (TNS 0, failing endpoint 0) |
+| 타이밍 위반 → 해결 후 | −0.524 ns → +0.164 ns (아래 트러블슈팅 참고) |
 
 ![타이밍 요약](docs/img/timing_summary.png)
 
@@ -224,12 +224,15 @@ CPU의 메모리/IO 접근은 `apb_requester`가 **IDLE → SETUP → ACCESS** 3
 ## 트러블슈팅
 
 ### 🔧 Negative Slack (타이밍 위반) 해결
-- **현상**: 처음 ROM 코드에서는 100 MHz(`create_clock -period 10.00`) 제약에서 WNS +0.475 ns로 통과했지만, ROM을 GPIO 제어 + 소프트웨어 코드로 바꾸자 **WNS −0.524 ns**(TNS −12.064 ns, failing endpoint 69개)로 타이밍 위반이 발생.
-- **원인 분석**: Critical Path는 `EXE2FE_PC_NEXT` → 레지스터 파일로 이어지는 PC next 계산 경로. 명령어를 저장하는 **IR(Instruction Register)이 없어** ROM에서 나온 instruction이 레지스터 없이 decode·datapath 로직으로 바로 이어졌고, 멀티사이클로 단계를 나눠 놓고도 단계 사이가 끊겨 있지 않은 **초기 설계 실수**였다.
-- **해결**: FETCH 단계에서 명령어를 저장하는 IR(`FE2DEC_INST`)을 추가하고, 각 단계 레지스터가 자기 state에서만 값을 바꾸도록 **stage별 enable 신호**를 생성.
-- **결과**: **WNS +1.488 ns**(failing endpoint 0)로 타이밍 클로징, 보드에서 스위치 → 연산 → LED 출력 확인.
+- **현상**: RTL은 그대로 두고 ROM 프로그램만 `rom_code_gpio_sw.mem`(함수 호출·branch·shift가 들어간 119워드 C 프로그램)으로 바꾸자, 100 MHz에서 WNS +0.475 ns → **−0.524 ns**(TNS −12 ns, failing endpoint 69개, route 비중 84.6%)로 타이밍 위반.
+- **원인 분석**
+  - **IR 부재**: 명령어 ROM이 비동기 read라 LUT로 합성되고, `instr_code`가 레지스터 없이 디코드로 직결되어 **PC → ROM → 디코드 → ALU → WB mux → register file**이 한 클럭 경로였다.
+  - **ROM 내용 = 회로**: LUT ROM은 프로그램에 없는 명령어의 datapath가 상수 전파로 제거된다. 새 프로그램에 `bge`/`blt`/`slli`/`jalr`가 추가되면서 비교기(CARRY4)·barrel shifter·PC mux가 복원되어 경로가 길어졌다.
+  - **stage enable 미분리**: `DE2EXE`/`EXE2MEM`/`MEM2WB` 레지스터가 모두 `enable(1'b1)`이라, STA가 여러 사이클에 걸친 동작에도 1 cycle 제약을 적용했다.
+- **해결**: FETCH 상태에서만 갱신되는 **IR(`FE2DEC_INST`)**을 추가해 register file 주소·imm·opcode 입력을 IR에서 받도록 바꾸고(PC → ROM → IR / IR → 디코드 → ALU → regfile로 분할), stage 레지스터 enable을 FSM 상태 기반으로 분리.
+- **결과**: 같은 ROM에서 **WNS +0.164 ns**로 타이밍 클로징(짧은 ROM에서는 +1.488 ns). 마진이 얇아 ROM의 BRAM 전환(`rom_style = "block"`), JALR 경로 분리를 다음 과제로 남김.
 
-| 수정 전 (WNS −0.524 ns) | 수정 후 (WNS +1.488 ns) |
+| 수정 전 (WNS −0.524 ns) | 수정 후 (WNS +0.164 ns) |
 |---|---|
 | ![수정 전](docs/img/timing_before.png) | ![수정 후](docs/img/timing_summary.png) |
 
