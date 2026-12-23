@@ -14,19 +14,11 @@
 
 ---
 
-## 📺 데모
+## 📺 동작 결과
 
-<!--
-[캡처 가이드] 아래 세 가지 중 있는 것부터 넣기. 파일은 docs/img/ 에 저장.
- 1) FPGA 보드 데모: GitHub는 마크다운에 mp4 직접 업로드 지원 → 이슈/PR 코멘트 창에 영상을 드래그해
-    올리면 생성되는 https://user-images.githubusercontent.com/... 링크를 아래 <video> 또는 그냥 붙여넣기.
-    (또는 유튜브 업로드 후 썸네일 이미지 + 링크)
- 2) 짧은 GIF: 보드 동작을 10초 내외 GIF로 만들어 docs/img/demo.gif 로 저장하면 아래 이미지가 바로 렌더됨.
--->
+![누적합 시뮬레이션 결과](docs/img/sim_cumsum_result.png)
 
-![FPGA 보드 동작 데모](docs/img/demo.gif)
-
-> 🎥 **전체 동작 영상:** _(여기에 업로드한 mp4 링크 또는 YouTube 링크)_
+> 누적합 프로그램(1~10)을 ROM에 올려 실행한 Verdi 파형. 스택의 `sum`(`data_ram[123]`)이 0 → 1 → 3 → … → **55**, `a`(`data_ram[122]`)가 1 → **10**으로 갱신되어 CPU + APB + RAM 전체 경로가 정상 동작함을 확인.
 
 ---
 
@@ -180,7 +172,8 @@ CPU의 메모리/IO 접근은 `apb_requester`가 **IDLE → SETUP → ACCESS** 3
 ## 검증 (Verification)
 
 ![시뮬레이션 파형](docs/img/sim_waveform.png)
-<!-- [캡처 가이드] Verdi 파형 캡처(레지스터 write-back, PC 진행, APB handshake가 보이는 구간)를 docs/img/sim_waveform.png 로. -->
+
+> 명령어마다 FETCH → DECODE → EXECUTE → (MEMORY → WB) 상태를 거치는 멀티사이클 동작. LW는 MEMORY 상태에서 APB `transfer`를 올리고 `ready`가 뜬 뒤 WB로 넘어간다.
 
 **1) UVM 검증환경** (`tb/tb_rv32i_uvm.sv`)
 - Sequence / Driver / Monitor / Scoreboard / Coverage 기반 UVM 1.2 환경.
@@ -196,8 +189,6 @@ CPU의 메모리/IO 접근은 `apb_requester`가 **IDLE → SETUP → ACCESS** 3
 
 **3) 기본 테스트벤치** (`tb/tb_rv32i.sv`) — 초기 브링업 및 파형 확인용.
 
-<!-- [선택] UVM 리포트/커버리지 요약 스크린샷이 있으면: -->
-<!-- ![UVM 리포트](docs/img/uvm_report.png) -->
 
 ---
 
@@ -205,7 +196,7 @@ CPU의 메모리/IO 접근은 `apb_requester`가 **IDLE → SETUP → ACCESS** 3
 
 핀 매핑은 `Basys-3-Master.xdc`에 정의 (clk=W5 100 MHz, 슬라이드 스위치 → `sw[11:0]`, LED → `led[11:0]`).
 
-**리소스 사용량** <!-- Vivado Utilization 리포트 값으로 채우기 -->
+**리소스 사용량**
 
 | Resource | Used | Available | Util % |
 |---|---|---|---|
@@ -217,29 +208,30 @@ CPU의 메모리/IO 접근은 `apb_requester`가 **IDLE → SETUP → ACCESS** 3
 > `apb_bram`/`instruction_rom`의 read가 비동기(`always_comb`/`assign`)라 BRAM(동기 읽기) 추론 조건을 만족하지 않고,
 > 128워드 규모라 분산 RAM이 더 효율적이기 때문. (BRAM으로 올리려면 출력에 레지스터를 둔 동기 read 구조로 변경 필요)
 
-![리소스 사용량](docs/img/utilization.png)
-<!-- [캡처 가이드] Vivado > Implementation > Report Utilization 캡처를 docs/img/utilization.png 로. -->
 
-**타이밍** <!-- Vivado Timing Summary 값으로 채우기 -->
+**타이밍**
 
 | 지표 | 값 |
 |---|---|
 | Target Clock | 100 MHz (10 ns) |
-| WNS (Worst Negative Slack) | _TODO (ns)_ |
-| 타이밍 위반 (초기) → 해결 후 | _아래 트러블슈팅 참고_ |
+| WNS (Worst Negative Slack) | **+1.488 ns** (TNS 0, failing endpoint 0) |
+| 타이밍 위반 → 해결 후 | −0.524 ns → +1.488 ns (아래 트러블슈팅 참고) |
 
 ![타이밍 요약](docs/img/timing_summary.png)
-<!-- [캡처 가이드] Vivado Timing Summary(WNS 양수 확인 구간) 캡처를 docs/img/timing_summary.png 로. -->
 
 ---
 
 ## 트러블슈팅
 
 ### 🔧 Negative Slack (타이밍 위반) 해결
-- **현상**: 초기 구현에서 `create_clock -period 10.00`(100 MHz) 제약 하에 **WNS가 음수**로 나와 타이밍 클로징에 실패.
-- **원인 분석**: <!-- 실제 원인으로 수정 --> Critical Path가 특정 조합 경로(예: ALU → write-back MUX → 레지스터 파일, 또는 ROM read → decode 경로)에 집중되어 setup 마진을 잠식.
-- **해결**: <!-- 실제로 적용한 방법으로 수정. 예시 --> 파이프 레지스터 단계 재배치 / 조합 로직 분할 / 불필요한 경로 제거 / (필요 시) 클럭 제약 조정으로 **WNS를 양수로 전환**해 타이밍 클로징 완료.
-- **결과**: 100 MHz에서 안정 동작, 보드에서 오동작 없이 스위치→연산→LED 출력 확인.
+- **현상**: 처음 ROM 코드에서는 100 MHz(`create_clock -period 10.00`) 제약에서 WNS +0.475 ns로 통과했지만, ROM을 GPIO 제어 + 소프트웨어 코드로 바꾸자 **WNS −0.524 ns**(TNS −12.064 ns, failing endpoint 69개)로 타이밍 위반이 발생.
+- **원인 분석**: Critical Path는 `EXE2FE_PC_NEXT` → 레지스터 파일로 이어지는 PC next 계산 경로. 명령어를 저장하는 **IR(Instruction Register)이 없어** ROM에서 나온 instruction이 레지스터 없이 decode·datapath 로직으로 바로 이어졌고, 멀티사이클로 단계를 나눠 놓고도 단계 사이가 끊겨 있지 않은 **초기 설계 실수**였다.
+- **해결**: FETCH 단계에서 명령어를 저장하는 IR(`FE2DEC_INST`)을 추가하고, 각 단계 레지스터가 자기 state에서만 값을 바꾸도록 **stage별 enable 신호**를 생성.
+- **결과**: **WNS +1.488 ns**(failing endpoint 0)로 타이밍 클로징, 보드에서 스위치 → 연산 → LED 출력 확인.
+
+| 수정 전 (WNS −0.524 ns) | 수정 후 (WNS +1.488 ns) |
+|---|---|
+| ![수정 전](docs/img/timing_before.png) | ![수정 후](docs/img/timing_summary.png) |
 
 ### 🔧 그 외
 - **APB ready 핸드셰이크**: Load 시 `ready`가 뜨기 전에 데이터를 래치하면 잘못된 값이 write-back → `ready` 사이클에만 `MEM2WB`를 enable하도록 FSM 조건 수정.
@@ -268,7 +260,7 @@ proj_rv32i_multi_cycle_cpu/
 │   └── tb_rv32i_uvm.sv       # UVM 검증환경 (8만 벡터)
 ├── Basys-3-Master.xdc        # FPGA 핀/클럭 제약
 ├── Makefile                  # VCS 컴파일 / 시뮬 / Verdi 실행
-└── docs/img/                 # 블록도·파형·리소스·데모 이미지 (직접 추가)
+└── docs/img/                 # 블록도·시뮬레이션 파형·타이밍 캡처
 ```
 
 ---
